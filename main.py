@@ -2,7 +2,7 @@ import json
 
 from database import (
     atualizar_status, finalizar_execucao, inicializar_banco, iniciar_execucao,
-    salvar_vaga, vagas_pendentes,
+    salvar_vaga, vagas_pendentes, ler_preferencias, guardar_amostra,
 )
 from filter import avaliar_vaga
 from scraper import buscar_vagas_remotar
@@ -13,6 +13,7 @@ def executar_automacao():
     from config import TELEGRAM_BOT_TOKEN, TELEGRAM_CHAT_ID
 
     inicializar_banco()
+    regras = ler_preferencias()
     execucao = iniciar_execucao()
     erro_coleta = None
     total = None
@@ -22,9 +23,10 @@ def executar_automacao():
         erro_coleta = f"{type(erro).__name__}: {erro}"
         print(f"Falha na coleta: {erro_coleta}")
     else:
+        guardar_amostra(vagas)
         total = len(vagas)
         for vaga in vagas:
-            resultado = avaliar_vaga(vaga)
+            resultado = avaliar_vaga(vaga, regras)
             if resultado["aprovada"]:
                 salvar_vaga(dict(vaga, score=resultado["score"],
                                  technologies_matched=resultado["matched"]))
@@ -32,7 +34,7 @@ def executar_automacao():
     enviadas = falhas = 0
     for vaga in vagas_pendentes():
         vaga["technologies_matched"] = (
-            json.loads(vaga["termos"]) if vaga["termos"] else avaliar_vaga(vaga)["matched"]
+            json.loads(vaga["termos"]) if vaga["termos"] else avaliar_vaga(vaga, regras)["matched"]
         )
         sucesso, erro = enviar_alerta_telegram(TELEGRAM_BOT_TOKEN, TELEGRAM_CHAT_ID, vaga)
         atualizar_status(vaga["link"], "enviada" if sucesso else "falha", erro)

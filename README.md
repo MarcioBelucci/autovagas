@@ -36,3 +36,15 @@ O banco local `vagas.db` guarda os alertas e o histórico em `execucoes`. Os hor
 SELECT * FROM execucoes ORDER BY id DESC LIMIT 10;
 SELECT status, COUNT(*) FROM vagas GROUP BY status;
 ```
+
+## Preferências locais
+
+Na pasta do projeto, execute em PowerShell:
+
+```powershell
+.\venv\Scripts\python preferencias.py
+```
+
+Abra http://127.0.0.1:8765. A prioridade alta vale 10 pontos, média vale 5 e baixa vale 1. Uma alta ou duas médias distintas aprovam a vaga. Os pontos baixos só influenciam a ordem dos alertas aprovados. Use uma linha por conceito e separe sinônimos com a barra vertical. Exclusões têm precedência.
+
+“Testar filtros” usa as vagas da última coleta bem-sucedida feita com esta versão, inclusive as rejeitadas. “Salvar preferências” aplica as regras à próxima coleta. Os alertas que já entraram na fila continuam com a pontuação original.

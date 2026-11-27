@@ -22,6 +22,8 @@ def inicializar_banco():
                 status TEXT DEFAULT 'pendente', erro_envio TEXT
             );
         """)
+        conn.execute("CREATE TABLE IF NOT EXISTS preferencias (id INTEGER PRIMARY KEY, regras TEXT NOT NULL)")
+        conn.execute("CREATE TABLE IF NOT EXISTS amostra (id INTEGER PRIMARY KEY, vagas TEXT NOT NULL)")
         colunas = {linha[1] for linha in conn.execute("PRAGMA table_info(vagas)")}
         conn.execute("""CREATE TABLE IF NOT EXISTS execucoes (
             id INTEGER PRIMARY KEY, inicio TEXT DEFAULT CURRENT_TIMESTAMP, fim TEXT,
@@ -53,7 +55,7 @@ def vagas_pendentes():
     with _conexao() as conn:
         conn.row_factory = sqlite3.Row
         return [dict(row) for row in conn.execute(
-            "SELECT * FROM vagas WHERE status IN ('pendente', 'falha') ORDER BY id"
+            "SELECT * FROM vagas WHERE status IN ('pendente', 'falha') ORDER BY score DESC, id"
         )]
 
 
@@ -81,3 +83,27 @@ def atualizar_status(link, status, erro=None):
             "UPDATE vagas SET status = ?, erro_envio = ? WHERE link = ?",
             (status, erro, link),
         )
+
+def ler_preferencias():
+    from filter import PADRAO
+    with _conexao() as conn:
+        linha = conn.execute("SELECT regras FROM preferencias WHERE id=1").fetchone()
+    return json.loads(linha[0]) if linha else PADRAO.copy()
+
+
+def salvar_preferencias(regras):
+    from filter import validar
+    validar(regras)
+    with _conexao() as conn:
+        conn.execute("INSERT OR REPLACE INTO preferencias VALUES (1, ?)", (json.dumps(regras),))
+
+
+def guardar_amostra(vagas):
+    with _conexao() as conn:
+        conn.execute("INSERT OR REPLACE INTO amostra VALUES (1, ?)", (json.dumps(vagas),))
+
+
+def ultima_amostra():
+    with _conexao() as conn:
+        linha = conn.execute("SELECT vagas FROM amostra WHERE id=1").fetchone()
+    return json.loads(linha[0]) if linha else []
