@@ -1,45 +1,52 @@
-from database import atualizar_status, inicializar_banco, salvar_vaga, status_vaga
-from filter import REGRAS_FILTRO, avaliar_vaga
+import json
+
+from database import (
+    atualizar_status, finalizar_execucao, inicializar_banco, iniciar_execucao,
+    salvar_vaga, vagas_pendentes,
+)
+from filter import avaliar_vaga
 from scraper import buscar_vagas_remotar
 from telegram import enviar_alerta_telegram
-from config import TELEGRAM_BOT_TOKEN, TELEGRAM_CHAT_ID
 
 
 def executar_automacao():
-    print("🚀 Iniciando varredura diária de vagas...")
+    from config import TELEGRAM_BOT_TOKEN, TELEGRAM_CHAT_ID
+
     inicializar_banco()
-    vagas_brutas = buscar_vagas_remotar()
-    print(f"📊 Total de vagas brutas encontradas: {len(vagas_brutas)}")
-    novas_notificadas = 0
+    execucao = iniciar_execucao()
+    erro_coleta = None
+    total = None
+    try:
+        vagas = buscar_vagas_remotar()
+    except Exception as erro:
+        erro_coleta = f"{type(erro).__name__}: {erro}"
+        print(f"Falha na coleta: {erro_coleta}")
+    else:
+        total = len(vagas)
+        for vaga in vagas:
+            resultado = avaliar_vaga(vaga)
+            if resultado["aprovada"]:
+                salvar_vaga(dict(vaga, score=resultado["score"],
+                                 technologies_matched=resultado["matched"]))
 
-    for vaga in vagas_brutas:
-        resultado = avaliar_vaga(vaga)
-        print(f"\n🔍 VAGA LIDA: '{vaga.get('titulo')}'")
-        print(f"📊 Score: {resultado['score']} (mínimo: {REGRAS_FILTRO['score_corte']})")
-        print(f"🎯 Termos: {resultado['matched']}")
-        if not resultado["aprovada"]:
-            print(f"⏭️ Reprovada: {resultado['motivo'] or 'score insuficiente'}")
-            continue
-
-        vaga["score"] = resultado["score"]
-        vaga["technologies_matched"] = resultado["matched"]
-        inserida = salvar_vaga(vaga)
-        status_atual = "pendente" if inserida else status_vaga(vaga["link"])
-        if status_atual == "enviada":
-            print("⏭️ Já notificada anteriormente.")
-            continue
-
+    enviadas = falhas = 0
+    for vaga in vagas_pendentes():
+        vaga["technologies_matched"] = (
+            json.loads(vaga["termos"]) if vaga["termos"] else avaliar_vaga(vaga)["matched"]
+        )
         sucesso, erro = enviar_alerta_telegram(TELEGRAM_BOT_TOKEN, TELEGRAM_CHAT_ID, vaga)
+        atualizar_status(vaga["link"], "enviada" if sucesso else "falha", erro)
         if sucesso:
-            atualizar_status(vaga["link"], "enviada")
-            novas_notificadas += 1
-            print(f"✅ Alerta enviado: {vaga['titulo']} ({vaga['empresa']})")
+            enviadas += 1
         else:
-            atualizar_status(vaga["link"], "falha", erro)
-            print(f"❌ Alerta não enviado; será tentado novamente: {erro}")
+            falhas += 1
+            print(f"Falha no envio de {vaga['titulo']}: {erro}")
 
-    print(f"✨ Varredura concluída! {novas_notificadas} novas vagas notificadas.")
+    finalizar_execucao(execucao, total, enviadas, falhas, erro_coleta)
+    print(f"Vagas únicas coletadas: {total if total is not None else 'indisponível'}. "
+          f"Alertas enviados: {enviadas}. Falhas de envio: {falhas}.")
+    return erro_coleta is None and falhas == 0
 
 
 if __name__ == "__main__":
-    executar_automacao()
+    raise SystemExit(0 if executar_automacao() else 1)

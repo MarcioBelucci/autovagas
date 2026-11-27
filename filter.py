@@ -38,9 +38,11 @@ def avaliar_vaga(vaga):
     texto_completo = normalizar_texto(
         f"{vaga.get('titulo', '')} {vaga.get('descricao', '')}"
     )
+    titulo = normalizar_texto(vaga.get("titulo"))
     for termo in REGRAS_FILTRO["palavras_proibidas"]:
         termo_normalizado = normalizar_texto(termo)
-        if termo_normalizado and contem_termo(texto_completo, termo_normalizado):
+        alvo = titulo if termo in {"senior", "sr", "tech lead"} else texto_completo
+        if termo_normalizado and contem_termo(alvo, termo_normalizado):
             return {"aprovada": False, "score": 0, "matched": [],
                     "motivo": f"termo proibido: {termo}"}
 
@@ -49,5 +51,8 @@ def avaliar_vaga(vaga):
         if contem_termo(texto_completo, tecnologia):
             score += peso
             matched.append(tecnologia)
-    return {"aprovada": score >= REGRAS_FILTRO["score_corte"], "score": score,
-            "matched": matched, "motivo": None}
+    complementares = {"junior", "problem solving", "resolucao de problemas",
+                      "remote work", "communication", "teamwork", "english", "spanish"}
+    sinal_tecnico = bool(set(matched) - complementares)
+    return {"aprovada": sinal_tecnico and score >= REGRAS_FILTRO["score_corte"], "score": score,
+            "matched": matched, "motivo": None if sinal_tecnico else "sem termo técnico"}

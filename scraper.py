@@ -1,6 +1,5 @@
 from urllib.parse import urljoin
 
-from playwright.sync_api import sync_playwright
 
 URL_REMOTAR = "https://remotar.com.br"
 SELETORES_VAGAS = (
@@ -11,6 +10,8 @@ SELETORES_VAGAS = (
 
 def buscar_vagas_remotar():
     """Coleta links de vagas do Remotar, usando o texto integral do card."""
+    from playwright.sync_api import sync_playwright
+
     vagas_coletadas = []
     with sync_playwright() as playwright:
         browser = playwright.chromium.launch(headless=True)
@@ -33,7 +34,7 @@ def buscar_vagas_remotar():
             print(f"🎯 Links de vagas encontrados: {len(links)}")
             if not links:
                 page.screenshot(path="erro_remotar.png")
-                return []
+                raise RuntimeError("Nenhum card localizado no Remotar.")
 
             for link_el in links[:20]:
                 try:
@@ -57,8 +58,8 @@ def buscar_vagas_remotar():
                     })
                 except Exception as erro:
                     print(f"⚠️ Card ignorado: {erro}")
-        except Exception as erro:
-            print(f"❌ Erro durante o scraping do Remotar: {erro}")
+            if not vagas_coletadas:
+                raise RuntimeError("Nenhum card pôde ser interpretado.")
         finally:
             context.close()
             browser.close()

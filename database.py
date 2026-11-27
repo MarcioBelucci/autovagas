@@ -1,10 +1,14 @@
+from contextlib import closing, contextmanager
+import json
 import sqlite3
 
 DB_NAME = "vagas.db"
 
 
+@contextmanager
 def _conexao():
-    return sqlite3.connect(DB_NAME)
+    with closing(sqlite3.connect(DB_NAME)) as conn, conn:
+        yield conn
 
 
 def inicializar_banco():
@@ -19,26 +23,50 @@ def inicializar_banco():
             );
         """)
         colunas = {linha[1] for linha in conn.execute("PRAGMA table_info(vagas)")}
+        conn.execute("""CREATE TABLE IF NOT EXISTS execucoes (
+            id INTEGER PRIMARY KEY, inicio TEXT DEFAULT CURRENT_TIMESTAMP, fim TEXT,
+            vagas_unicas INTEGER, enviadas INTEGER, falhas_envio INTEGER, erro_coleta TEXT
+        )""")
+        if "termos" not in colunas:
+            conn.execute("ALTER TABLE vagas ADD COLUMN termos TEXT")
         if "erro_envio" not in colunas:
             conn.execute("ALTER TABLE vagas ADD COLUMN erro_envio TEXT")
 
 
 def salvar_vaga(vaga):
     """Registra uma vaga pendente. Retorna False se o link já era conhecido."""
-    try:
-        with _conexao() as conn:
-            conn.execute("""
-                INSERT INTO vagas
-                    (titulo, empresa, local, link, plataforma, descricao, score, status)
-                VALUES (?, ?, ?, ?, ?, ?, ?, 'pendente')
-            """, (
-                vaga.get("titulo"), vaga.get("empresa"), vaga.get("local"),
-                vaga.get("link"), vaga.get("plataforma"), vaga.get("descricao"),
-                vaga.get("score", 0),
-            ))
-        return True
-    except sqlite3.IntegrityError:
-        return False
+    with _conexao() as conn:
+        cursor = conn.execute("""
+            INSERT INTO vagas
+                (titulo, empresa, local, link, plataforma, descricao, score, status, termos)
+            VALUES (?, ?, ?, ?, ?, ?, ?, 'pendente', ?)
+            ON CONFLICT(link) DO NOTHING
+        """, (
+            vaga.get("titulo"), vaga.get("empresa"), vaga.get("local"), vaga.get("link"),
+            vaga.get("plataforma"), vaga.get("descricao"), vaga.get("score", 0),
+            json.dumps(vaga.get("technologies_matched", [])),
+        ))
+        return cursor.rowcount == 1
+
+
+def vagas_pendentes():
+    with _conexao() as conn:
+        conn.row_factory = sqlite3.Row
+        return [dict(row) for row in conn.execute(
+            "SELECT * FROM vagas WHERE status IN ('pendente', 'falha') ORDER BY id"
+        )]
+
+
+def iniciar_execucao():
+    with _conexao() as conn:
+        return conn.execute("INSERT INTO execucoes DEFAULT VALUES").lastrowid
+
+
+def finalizar_execucao(execucao, vagas, enviadas, falhas, erro):
+    with _conexao() as conn:
+        conn.execute("""UPDATE execucoes SET fim=CURRENT_TIMESTAMP, vagas_unicas=?,
+                     enviadas=?, falhas_envio=?, erro_coleta=? WHERE id=?""",
+                     (vagas, enviadas, falhas, erro, execucao))
 
 
 def status_vaga(link):

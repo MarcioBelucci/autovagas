@@ -1,10 +1,11 @@
 from html import escape
 
-import requests
 
 
 def enviar_alerta_telegram(bot_token, chat_id, vaga):
     """Envia uma notificação e retorna (sucesso, detalhe_de_erro)."""
+    import requests
+
     if not bot_token or not chat_id:
         return False, "Token ou Chat ID do Telegram não configurados."
 
@@ -40,6 +41,6 @@ def enviar_alerta_telegram(bot_token, chat_id, vaga):
         )
         if response.ok:
             return True, None
-        return False, f"Telegram {response.status_code}: {response.text[:300]}"
+        return False, f"Telegram {response.status_code}"
     except requests.RequestException as erro:
-        return False, str(erro)
+        return False, f"Falha de conexão com Telegram ({type(erro).__name__})."
